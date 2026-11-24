@@ -1,0 +1,980 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<title>インサイダーゲーム(オンライン試作)</title>
+<style>
+
+:root{
+  --bg-deep:#0a0f1c;
+  --bg-panel:#131b2e;
+  --bg-panel-light:#1b2440;
+  --bg-panel-lighter:#232f52;
+  --silver:#cdd6e5;
+  --silver-dim:#8894ad;
+  --blood:#b3311f;
+  --blood-bright:#d64430;
+  --amber:#d9a441;
+  --mist:#6f93c9;
+  --emerald:#6fcf97;
+  --line:rgba(205,214,229,0.12);
+  --font-display:"Hiragino Mincho ProN","Yu Mincho","Noto Serif JP",serif;
+  --font-body:"Hiragino Kaku Gothic ProN","Yu Gothic","Noto Sans JP",sans-serif;
+}
+*{box-sizing:border-box; -webkit-tap-highlight-color:transparent; user-select:none;}
+body{
+  margin:0;
+  min-height:100vh;
+  background:
+    radial-gradient(ellipse 900px 500px at 50% -10%, rgba(111,147,201,0.10), transparent 60%),
+    radial-gradient(ellipse 700px 400px at 90% 100%, rgba(179,49,31,0.08), transparent 60%),
+    var(--bg-deep);
+  color:var(--silver);
+  font-family:var(--font-body);
+  display:flex;
+  align-items:flex-start;
+  justify-content:center;
+  padding: max(20px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(20px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+}
+#app{width:100%; max-width:520px;}
+.panel{
+  background:linear-gradient(180deg, var(--bg-panel), var(--bg-panel-light));
+  border:1px solid var(--line);
+  border-radius:20px;
+  padding:28px 22px;
+  box-shadow:0 20px 60px rgba(0,0,0,0.45), inset 0 1px 0 rgba(255,255,255,0.03);
+  position:relative;
+  overflow:hidden;
+}
+.eyebrow{
+  font-size:12px;
+  letter-spacing:0.3em;
+  color:var(--silver-dim);
+  margin:0 0 8px;
+  text-transform:uppercase;
+}
+h1,h2,h3{
+  font-family:var(--font-display);
+  font-weight:600;
+  margin:0 0 6px;
+  letter-spacing:0.02em;
+}
+h1{font-size:26px; color:var(--silver);}
+h2{font-size:22px;}
+h3{font-size:17px; color:var(--amber);}
+p.lead{color:var(--silver-dim); font-size:14px; line-height:1.7; margin:0 0 20px;}
+.moon{
+  width:34px;height:34px;border-radius:50%;
+  position:absolute; top:22px; right:22px;
+  box-shadow: inset -8px -3px 0 0 var(--bg-panel), 0 0 18px rgba(217,164,65,0.35);
+  background:var(--amber);
+}
+.daymark{
+  position:absolute; top:26px; right:66px;
+  font-family:var(--font-display); font-size:12px; letter-spacing:0.15em; color:var(--silver-dim);
+}
+.row{display:flex; align-items:center; gap:10px;}
+.stepper{
+  display:flex; align-items:center; justify-content:center; gap:18px; margin:14px 0 22px;
+}
+.stepper button{
+  width:44px;height:44px;border-radius:50%;
+  border:1px solid var(--line); background:var(--bg-panel-lighter); color:var(--silver);
+  font-size:20px; cursor:pointer;
+}
+.stepper .val{font-family:var(--font-display); font-size:28px; min-width:54px; text-align:center;}
+label{display:block; font-size:12px; color:var(--silver-dim); letter-spacing:0.08em; margin:18px 0 8px;}
+input[type=text]{
+  width:100%; padding:12px 14px; border-radius:10px; border:1px solid var(--line);
+  background:var(--bg-panel-lighter); color:var(--silver); font-size:15px; font-family:var(--font-body);
+}
+input[type=text]:focus{outline:1px solid var(--mist);}
+.namegrid{display:flex; flex-direction:column; gap:8px; max-height:280px; overflow-y:auto; padding-right:2px; margin-bottom:6px;}
+.nameitem{display:flex; align-items:center; gap:10px;}
+.nameitem .idx{width:24px; text-align:right; font-size:12px; color:var(--silver-dim); font-family:var(--font-display);}
+.btn{
+  display:block; width:100%; text-align:center;
+  padding:16px 18px; border-radius:14px; border:1px solid var(--line);
+  background:var(--bg-panel-lighter); color:var(--silver);
+  font-family:var(--font-body); font-size:16px; font-weight:600; letter-spacing:0.02em;
+  cursor:pointer; margin-top:10px; transition:transform .08s ease;
+}
+.btn:active{transform:scale(0.98);}
+.btn-primary{background:linear-gradient(180deg, var(--mist), #4c6ea3); border-color:transparent; color:#0a0f1c;}
+.btn-danger{background:linear-gradient(180deg, var(--blood-bright), var(--blood)); border-color:transparent; color:#fff;}
+.btn-ghost{background:transparent;}
+.btn-sub{font-size:12px; padding:10px; color:var(--silver-dim);}
+.hint{font-size:12px; color:var(--silver-dim); margin-top:4px; line-height:1.6;}
+
+.callwrap{text-align:center; padding:40px 10px;}
+.callwrap .who{font-family:var(--font-display); font-size:30px; margin:10px 0 4px; color:var(--silver);}
+.callwrap .msg{color:var(--silver-dim); font-size:14px; margin-bottom:26px; line-height:1.7;}
+
+.card3d{perspective:1200px; margin:10px 0 20px;}
+.cardface{
+  min-height:180px; border-radius:16px; padding:26px 22px;
+  display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center;
+  border:1px solid var(--line);
+  background:radial-gradient(circle at 50% 0%, rgba(255,255,255,0.05), transparent 60%), var(--bg-panel-lighter);
+}
+.cardface .rolename{font-family:var(--font-display); font-size:30px; margin:6px 0; letter-spacing:0.06em;}
+.cardface .roledesc{font-size:13px; color:var(--silver-dim); line-height:1.8; margin-top:8px;}
+.roleicon{font-size:40px; line-height:1;}
+
+.playergrid{display:flex; flex-direction:column; gap:8px; margin:14px 0 6px;}
+.pbtn{
+  display:flex; align-items:center; justify-content:space-between;
+  padding:14px 16px; border-radius:12px; border:1px solid var(--line);
+  background:var(--bg-panel-lighter); color:var(--silver); font-size:15px;
+  cursor:pointer;
+}
+.pbtn.selected{border-color:var(--amber); background:rgba(217,164,65,0.14);}
+.pbtn.dead{opacity:0.35; text-decoration:line-through; pointer-events:none; cursor:default;}
+.pbtn.locked{opacity:0.4; pointer-events:none; cursor:default;}
+.pbtn .tag{font-size:11px; color:var(--silver-dim);}
+
+.badge{display:inline-block; padding:3px 10px; border-radius:999px; font-size:11px; letter-spacing:0.08em; border:1px solid var(--line); color:var(--silver-dim);}
+.badge.wolf{color:#ffb3a4; border-color:rgba(214,68,48,0.5); background:rgba(214,68,48,0.1);}
+.badge.villager{color:var(--amber); border-color:rgba(217,164,65,0.4); background:rgba(217,164,65,0.08);}
+.badge.seer{color:var(--mist); border-color:rgba(111,147,201,0.4); background:rgba(111,147,201,0.08);}
+.badge.hunter{color:var(--silver); border-color:var(--line); background:rgba(205,214,229,0.06);}
+.badge.president{color:var(--emerald); border-color:rgba(111,207,151,0.45); background:rgba(111,207,151,0.09);}
+.badge.madman{color:#c9a8ff; border-color:rgba(169,139,217,0.5); background:rgba(169,139,217,0.1);}
+.badge.paparazzi{color:#ffb3a4; border-color:rgba(214,68,48,0.5); background:rgba(214,68,48,0.1);}
+.lockedgrid{opacity:.45; pointer-events:none;}
+.lockhint{color:var(--amber);}
+select{
+  width:100%; padding:12px 14px; border-radius:10px; border:1px solid var(--line);
+  background:var(--bg-panel-lighter); color:var(--silver); font-size:15px; font-family:var(--font-body);
+}
+.itolist{display:flex; flex-direction:column; gap:8px; margin:8px 0;}
+.itorow{display:flex; align-items:center; gap:10px; padding:10px 12px; border-radius:12px; border:1px solid var(--line); background:var(--bg-panel-lighter);}
+.itorank{display:inline-flex; align-items:center; justify-content:center; width:26px; height:26px; border-radius:50%; background:rgba(205,214,229,0.12); font-size:12px; color:var(--silver-dim); font-family:var(--font-display);}
+.itobtn{width:44px; height:44px; border-radius:50%; border:1px solid var(--line); background:var(--bg-panel); color:var(--silver); font-size:18px; cursor:pointer; padding:0;}
+.itobtn:disabled{opacity:.25; cursor:default;}
+.itonum{font-family:var(--font-display); font-size:22px; color:var(--silver);}
+.pdrow{display:flex; align-items:center; justify-content:space-between; gap:12px; padding:12px 14px; border-radius:12px; border:1px solid var(--line); background:var(--bg-panel-lighter); margin-bottom:8px; cursor:pointer; font-size:14px; line-height:1.5;}
+.pdrow.off .pdtext{color:var(--silver-dim); text-decoration:line-through;}
+.sw{width:44px; height:26px; border-radius:999px; background:rgba(205,214,229,0.18); position:relative; flex-shrink:0; transition:background .15s;}
+.sw::after{content:''; position:absolute; top:3px; left:3px; width:20px; height:20px; border-radius:50%; background:var(--silver); transition:left .15s;}
+.sw.on{background:var(--mist);}
+.sw.on::after{left:21px; background:#0a0f1c;}
+.resultrow.good{border-color:rgba(111,207,151,0.5); background:rgba(111,207,151,0.08);}
+.resultrow.bad{border-color:rgba(214,68,48,0.6); background:rgba(214,68,48,0.12);}
+
+.chipwrap{display:flex; flex-wrap:wrap; gap:8px; margin:14px 0;}
+.chip{display:inline-flex; align-items:center; gap:6px; padding:6px 12px; border-radius:999px; background:var(--bg-panel-lighter); border:1px solid var(--line); font-size:13px;}
+.chip .x{cursor:pointer; color:var(--silver-dim);}
+.chip.pick{cursor:pointer; padding:9px 16px; font-size:14px;}
+.chip.sel{border-color:var(--amber); background:rgba(217,164,65,0.16); color:var(--silver);}
+.backlink{display:inline-block; background:none; border:none; color:var(--silver-dim); font-size:12px; cursor:pointer; margin-bottom:16px; padding:0; font-family:var(--font-body);}
+.menubtn{text-align:left;}
+.menubtn .sub{display:block; font-size:12px; font-weight:400; color:rgba(255,255,255,0.75); margin-top:2px;}
+.barrow{margin-bottom:14px;}
+.barrow .bartrack{height:10px; border-radius:6px; background:var(--bg-panel-lighter); overflow:hidden;}
+.barrow .barfill{height:100%; border-radius:6px; background:linear-gradient(90deg, var(--mist), #4c6ea3);}
+textarea{
+  width:100%; padding:12px 14px; border-radius:10px; border:1px solid var(--line);
+  background:var(--bg-panel-lighter); color:var(--silver); font-size:15px; font-family:var(--font-body); resize:vertical;
+}
+textarea:focus{outline:1px solid var(--mist);}
+@keyframes popIn{0%{transform:scale(.7);opacity:0}60%{transform:scale(1.06);opacity:1}100%{transform:scale(1)}}
+.pop-in{animation:popIn .4s cubic-bezier(.2,1.4,.4,1) both;}
+.logpanel{
+  margin-top:14px; padding:14px 16px; border-radius:16px;
+  background:rgba(19,27,46,0.85); border:1px solid var(--line);
+  max-height:240px; overflow-y:auto; -webkit-overflow-scrolling:touch;
+}
+.logpanel h4{margin:0 0 8px; font-size:12px; letter-spacing:0.2em; color:var(--silver-dim); font-weight:600;}
+.logrow{font-size:13px; line-height:1.6; padding:6px 0; border-top:1px solid var(--line); color:var(--silver);}
+.logrow:first-of-type{border-top:none;}
+.logrow .logsub{display:block; font-size:11px; color:var(--silver-dim); line-height:1.5;}
+.errtext{color:#ffb3a4; font-size:13px; line-height:1.6; margin:10px 0 0;}
+
+.divider{height:1px; background:var(--line); margin:20px 0;}
+.resultlist{display:flex; flex-direction:column; gap:8px; margin:12px 0 6px;}
+.resultrow{display:flex; align-items:center; justify-content:space-between; padding:12px 14px; border-radius:10px; background:var(--bg-panel-lighter); border:1px solid var(--line);}
+.resultrow.dead .rname{text-decoration:line-through; color:var(--silver-dim);}
+.center{text-align:center;}
+.small{font-size:12px; color:var(--silver-dim);}
+
+/* ---- オンライン版の追加スタイル ---- */
+.codebig{font-family:var(--font-display); font-size:44px; letter-spacing:0.18em; text-align:center; margin:6px 0 4px; color:var(--silver);}
+.dot{display:inline-block; width:9px; height:9px; border-radius:50%; margin-right:8px; background:var(--emerald);}
+.dot.off{background:var(--silver-dim); opacity:.5;}
+.mrow{display:flex; align-items:center; justify-content:space-between; gap:10px; padding:10px 14px; border-radius:12px; border:1px solid var(--line); background:var(--bg-panel-lighter); margin-bottom:8px;}
+.mrow .btn-sub{width:auto; margin:0; padding:6px 12px;}
+.roomfoot{text-align:center; margin-top:14px; font-size:12px; color:var(--silver-dim);}
+.roomfoot button{background:none; border:none; color:var(--silver-dim); text-decoration:underline; font-size:12px; cursor:pointer; padding:0 6px; font-family:var(--font-body);}
+.linkbox{word-break:break-all; font-size:12px; color:var(--silver-dim); background:var(--bg-panel-lighter); border:1px solid var(--line); border-radius:10px; padding:8px 10px; margin:6px 0 10px; user-select:text;}
+.note{font-size:12px; color:var(--silver-dim); line-height:1.7;}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script type="module">
+/* =====================================================================
+   インサイダーゲーム オンライン版(試作)
+   ・ホストの端末がゲームを進行し、Firebase Realtime Database で各端末とやりとりする
+   ・役職・お題は「その人専用の場所(views/自分のID)」にだけ書き込む(他の人は読めないルール)
+   ・?mock=1 を付けて開くと、Firebaseなしで動く擬似バックエンド(同じブラウザ内の複数タブ用)になる(動作確認用)
+   ===================================================================== */
+
+/* ===== 設定(ここだけ書き換える) ===== */
+const FIREBASE_CONFIG = {
+  apiKey: "AIzaSyD_otopwBsjzt6nvMvcKYQcIVG-Zhlv6k0",
+  authDomain: "party-games-b376b.firebaseapp.com",
+  projectId: "party-games-b376b",
+  storageBucket: "party-games-b376b.firebasestorage.app",
+  messagingSenderId: "551355226518",
+  appId: "1:551355226518:web:736c4ddf6666e6ae35e5b7",
+  databaseURL: ""   // ← Realtime Database のURLを貼る(例: https://party-games-b376b-default-rtdb.asia-southeast1.firebasedatabase.app)
+};
+const FB_VERSION = '12.10.0';
+
+const MOCK = new URLSearchParams(location.search).has('mock');
+const store = MOCK ? sessionStorage : localStorage;       // 擬似モードではタブごとに別の端末として扱う
+const LS_NAME = 'insiderOnline.name', LS_SESSION = 'insiderOnline.session';
+const MAX_PLAYERS = 20, MIN_PLAYERS = 3, EXTEND_MS = 60000, REVEAL_LOCK_MS = 3000;
+
+const INSIDER_GENRES = {
+  all:    {label:'おまかせ(全ジャンル)', words:[]},
+  food:   {label:'食べ物', words:['カレーライス','ラーメン','寿司','たこ焼き','おにぎり','ハンバーグ','餃子','お好み焼き','天ぷら','うどん','唐揚げ','オムライス','ピザ','シチュー','味噌汁','焼肉','カツ丼','親子丼','サンドイッチ','パンケーキ','ショートケーキ','プリン','アイスクリーム','チョコレート','せんべい','納豆','卵焼き','ポテトチップス','牛丼','焼き鳥']},
+  animal: {label:'動物', words:['ゾウ','キリン','ライオン','パンダ','ペンギン','イルカ','クジラ','ウサギ','カンガルー','コアラ','サル','ゴリラ','ワニ','カメ','ヘビ','フクロウ','ハリネズミ','ラッコ','シロクマ','ネコ','イヌ','ハムスター','カバ','シマウマ','ラクダ','タヌキ','キツネ','カエル','カブトムシ','ハチ']},
+  place:  {label:'場所・名所', words:['東京タワー','スカイツリー','富士山','京都','北海道','沖縄','大阪城','金閣寺','奈良の大仏','動物園','水族館','遊園地','図書館','空港','温泉','神社','学校','病院','駅','公園','映画館','海','砂漠','エッフェル塔','自由の女神','ピラミッド','万里の長城','ジャングル','火山','無人島']},
+  sports: {label:'スポーツ・趣味', words:['サッカー','野球','テニス','バスケットボール','バレーボール','卓球','ゴルフ','水泳','マラソン','スキー','スノーボード','柔道','剣道','相撲','ボクシング','ラグビー','バドミントン','体操','スケート','サーフィン','ボウリング','弓道','ヨガ','ダンス','登山','釣り','キャンプ','写真','読書','カラオケ']},
+  vehicle:{label:'乗り物', words:['新幹線','飛行機','自転車','バス','タクシー','電車','船','ヘリコプター','ロケット','救急車','消防車','パトカー','ロープウェイ','地下鉄','モノレール','スクーター','気球','潜水艦','トラック','フェリー','人力車','ヨット','ジェットコースター','観覧車','リニアモーターカー']},
+  job:    {label:'職業', words:['医者','先生','警察官','消防士','パイロット','料理人','美容師','大工','弁護士','漫画家','歌手','農家','看護師','運転手','宇宙飛行士','野球選手','花屋','パン屋','郵便配達員','獣医','建築家','俳優','声優','保育士','漁師','画家','作家','プログラマー','忍者','探偵']},
+  goods:  {label:'身の回りの物', words:['歯ブラシ','傘','腕時計','財布','眼鏡','冷蔵庫','掃除機','電子レンジ','洗濯機','ハサミ','ホッチキス','消しゴム','鉛筆','スマートフォン','テレビ','枕','布団','鍵','マスク','ティッシュ','電卓','ドライヤー','包丁','フライパン','鏡','懐中電灯','リモコン','目覚まし時計','靴','帽子']},
+  event:  {label:'季節・行事', words:['お正月','節分','ひな祭り','お花見','七夕','夏祭り','花火','お盆','運動会','お月見','ハロウィン','クリスマス','大晦日','初詣','海水浴','紅葉狩り','雪だるま','こいのぼり','成人式','卒業式','入学式','文化祭','誕生日','バレンタインデー','遠足']},
+  // 「おまかせ」には含めない(選んだときだけ出る)
+  shimo:  {label:'下ネタ', excludeFromAll:true, words:['セックス','前戯','正常位','騎乗位','バック','69','フェラチオ','クンニ','手マン','手コキ','パイズリ','中出し','顔射','オナニー','ピロートーク','ワンナイトラブ','3P','乱交','野外プレイ','コスプレプレイ','SM','コンドーム','ローション','バイブ','ローター','電マ','オナホール','大人のおもちゃ','おっぱい','乳首','巨乳','ペニス','勃起','射精','精子','愛液','童貞','処女','包茎','絶頂','セフレ','寝取られ','ラブホテル','風俗','ソープランド','ピンサロ','デリヘル','ストリップ劇場','ハプニングバー','出会い系','アダルトビデオ','エロ本']}
+};
+const INSIDER_ROLES = {
+  master:  {name:'マスター',     emoji:'🎙️', desc:'あなたはお題を知っています。市民からの質問には「はい」「いいえ」「わからない」だけで答えてください。お題を知っている人がもう1人(インサイダー)います。', hasWord:true},
+  insider: {name:'インサイダー', emoji:'🕵️', desc:'あなたはお題を知っています。それを悟られないように市民として振る舞い、さりげなく正解へ導いてください。', hasWord:true},
+  citizen: {name:'市民',         emoji:'👥', desc:'あなたはお題を知りません。マスターに「はい」「いいえ」で答えられる質問をして、制限時間内にお題を当ててください。', hasWord:false}
+};
+const INSIDER_MAX_RUN = {master:1, insider:2};   // マスターは2連続不可、インサイダーは3連続不可
+
+/* ===== 小さな道具 ===== */
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const clean = x => JSON.parse(JSON.stringify(x === undefined ? null : x));
+const toArr = x => Array.isArray(x) ? x.filter(v => v !== undefined && v !== null) : Object.values(x || {});
+function shuffle(a){ for(let i=a.length-1;i>0;i--){ const j=Math.floor(Math.random()*(i+1)); [a[i],a[j]]=[a[j],a[i]]; } }
+function fmtTime(ms){ const t=Math.max(0,Math.ceil(ms/1000)); return String(Math.floor(t/60)).padStart(2,'0')+':'+String(t%60).padStart(2,'0'); }
+function genCode(){ const ch='ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; let s=''; for(let i=0;i<6;i++) s+=ch[Math.floor(Math.random()*ch.length)]; return s; }
+function genGameId(){ return Date.now().toString(36)+Math.random().toString(36).slice(2,6); }
+const cleanName = s => String(s||'').trim().slice(0,20);
+
+/* =====================================================================
+   バックエンド(Firebase 本番 / 擬似)
+   共通の窓口: init, uid, serverNow, get, set, update, remove, onValue, onConnected, onDisconnectUpdate
+   ===================================================================== */
+async function createFirebaseBackend(){
+  if(!FIREBASE_CONFIG.databaseURL) return null;
+  const base = `https://www.gstatic.com/firebasejs/${FB_VERSION}`;
+  const [{initializeApp}, AU, DB] = await Promise.all([
+    import(`${base}/firebase-app.js`), import(`${base}/firebase-auth.js`), import(`${base}/firebase-database.js`)
+  ]);
+  const app = initializeApp(FIREBASE_CONFIG);
+  const auth = AU.getAuth(app);
+  const db = DB.getDatabase(app);
+  let offset = 0;
+  return {
+    uid: null,
+    async init(){
+      try{ if(auth.authStateReady) await auth.authStateReady(); }catch(e){}
+      const user = auth.currentUser || (await AU.signInAnonymously(auth)).user;
+      this.uid = user.uid;
+      DB.onValue(DB.ref(db, '.info/serverTimeOffset'), s => { offset = s.val() || 0; });
+      return this.uid;
+    },
+    serverNow(){ return Date.now() + offset; },
+    async get(path){ const s = await DB.get(DB.ref(db, path)); return s.val(); },
+    set(path, v){ return DB.set(DB.ref(db, path), v); },
+    update(path, o){ return DB.update(DB.ref(db, path), o); },
+    remove(path){ return DB.remove(DB.ref(db, path)); },
+    onValue(path, cb){ return DB.onValue(DB.ref(db, path), s => cb(s.val()), e => cb(undefined, e)); },
+    onConnected(cb){ return DB.onValue(DB.ref(db, '.info/connected'), s => cb(!!s.val())); },
+    onDisconnectUpdate(path, o){ try{ DB.onDisconnect(DB.ref(db, path)).update(o); }catch(e){} }
+  };
+}
+
+/* 擬似バックエンド: localStorage + BroadcastChannel。セキュリティルールと同じ条件で読み書きを制限する */
+function createMockBackend(){
+  const KEY = 'insiderMockDB_v1';
+  const bc = new BroadcastChannel('insiderMock');
+  let uid = sessionStorage.getItem('mockUid');
+  if(!uid){ uid = 'mock' + Math.random().toString(36).slice(2,8); sessionStorage.setItem('mockUid', uid); }
+  const subs = new Set();
+  const load = () => JSON.parse(localStorage.getItem(KEY) || '{}');
+  const split = p => p.split('/').filter(Boolean);
+  const getAt = (db, path) => { let cur = db; for(const k of split(path)){ if(cur == null || typeof cur !== 'object') return null; cur = cur[k]; } return cur === undefined ? null : cur; };
+  const strip = v => { if(v === null || v === undefined) return null; if(typeof v !== 'object') return v; const o = Array.isArray(v) ? [] : {}; for(const k of Object.keys(v)){ const x = strip(v[k]); if(x !== null) o[k] = x; } return Object.keys(o).length ? o : null; };
+  const setAt = (db, path, val) => {
+    const ks = split(path); val = strip(val);
+    if(!ks.length) return val || {};
+    let cur = db;
+    for(let i=0;i<ks.length-1;i++){ if(typeof cur[ks[i]] !== 'object' || cur[ks[i]] === null) cur[ks[i]] = {}; cur = cur[ks[i]]; }
+    if(val === null) delete cur[ks[ks.length-1]]; else cur[ks[ks.length-1]] = val;
+    return strip(db) || {};
+  };
+  const denied = () => { const e = new Error('PERMISSION_DENIED'); throw e; };
+  /* ↓ database.rules.json と同じ内容を再現 */
+  const canRead = (db, path) => {
+    const p = split(path); if(p[0] !== 'rooms' || p.length < 3) return false;
+    const code = p[1], sec = p[2], hostUid = db.rooms && db.rooms[code] ? db.rooms[code].hostUid : null;
+    if(sec === 'public' || sec === 'members') return true;
+    if(sec === 'views') return p.length >= 4 && p[3] === uid;
+    if(sec === 'actions' || sec === 'host') return hostUid === uid;
+    return false;
+  };
+  const canWrite = (db, path, val) => {
+    const p = split(path); if(p[0] !== 'rooms' || p.length < 2) return false;
+    const code = p[1], room = db.rooms ? db.rooms[code] : null, isHost = !!room && room.hostUid === uid;
+    if(p.length === 2) return isHost || (!room && !!val && val.hostUid === uid);
+    if(isHost) return true;
+    if((p[2] === 'members' || p[2] === 'actions') && p[3] === uid) return true;
+    return false;
+  };
+  const validateMember = (path, val) => {
+    const p = split(path);
+    if(p[2] === 'members' && p.length === 4 && val !== null && val !== undefined){
+      if(typeof val.name !== 'string' || val.name.length > 20) denied();
+    }
+  };
+  const notify = () => { const db = load(); for(const s of subs){ const ok = canRead(db, s.path); const v = ok ? getAt(db, s.path) : null; const j = ok ? JSON.stringify(v) : 'DENIED'; if(j !== s.last){ s.last = j; ok ? s.cb(v) : s.cb(undefined, new Error('PERMISSION_DENIED')); } } };
+  const save = db => { localStorage.setItem(KEY, JSON.stringify(db)); bc.postMessage(1); notify(); };
+  bc.onmessage = () => notify();
+  window.addEventListener('storage', notify);
+  return {
+    uid,
+    async init(){ return uid; },
+    serverNow(){ return Date.now(); },
+    async get(path){ const db = load(); if(!canRead(db, path)) denied(); return getAt(db, path); },
+    async set(path, v){ const db = load(); v = clean(v); if(!canWrite(db, path, v)) denied(); validateMember(path, v); save(setAt(db, path, v)); },
+    async update(path, o){
+      let db = load(); o = clean(o);
+      if(!canWrite(db, path, null) && !(split(path).length === 2)) denied();
+      if(split(path).length === 2 && !canWrite(db, path, o)) denied();
+      for(const k of Object.keys(o)){ validateMember(path + '/' + k, o[k]); db = setAt(db, path + '/' + k, o[k]); }
+      const m = split(path); if(m[2] === 'members' && m.length === 4){ const cur = getAt(db, path); if(cur && typeof cur.name !== 'string') denied(); }
+      save(db);
+    },
+    async remove(path){ const db = load(); if(!canWrite(db, path, null)) denied(); save(setAt(db, path, null)); },
+    onValue(path, cb){
+      const s = { path, cb, last: undefined }; subs.add(s);
+      setTimeout(() => { if(!subs.has(s)) return; const db = load(); const ok = canRead(db, path); s.last = ok ? JSON.stringify(getAt(db, path)) : 'DENIED'; ok ? cb(getAt(db, path)) : cb(undefined, new Error('PERMISSION_DENIED')); }, 0);
+      return () => subs.delete(s);
+    },
+    onConnected(cb){ setTimeout(() => cb(true), 0); return () => {}; },
+    onDisconnectUpdate(path, o){ window.addEventListener('pagehide', () => { try{ let db = load(); for(const k of Object.keys(o)) db = setAt(db, path + '/' + k, o[k]); localStorage.setItem(KEY, JSON.stringify(db)); bc.postMessage(1); }catch(e){} }); }
+  };
+}
+
+/* =====================================================================
+   状態
+   ===================================================================== */
+let backend = null;
+const S = {
+  boot:true, needConfig:false, err:'', busy:false,
+  uid:null, name:'', joinCode:'',
+  code:'', isHost:false, pub:null, members:{}, view:null, memberSeen:false,
+  lockGame:'', lockUntil:0, peek:false
+};
+let unsubs = [], hostTimer = null, uiTimer = null, lockTimer = null, wakeLock = null, audioCtx = null;
+
+/* ホスト側のゲーム状態(秘密を含む。Firebase上では host/state にホストだけが保存・読み出しできる) */
+function newEngine(){
+  return {
+    gameId:'', phase:'lobby',
+    settings:{genre:'all', minutes:5, masterMode:'random', masterPick:''},
+    players:[], roles:{}, word:'', genreLabel:'',
+    ready:{}, endAt:0, segmentMs:0, extensions:0, revealed:false,
+    history:{}, lastMasterUid:'', usedWords:[]
+  };
+}
+let E = newEngine();
+
+const saveSession = () => store.setItem(LS_SESSION, JSON.stringify({code:S.code, host:S.isHost}));
+const loadSession = () => { try{ return JSON.parse(store.getItem(LS_SESSION) || 'null'); }catch(e){ return null; } };
+const clearSession = () => store.removeItem(LS_SESSION);
+
+function explain(e){
+  const m = String((e && e.message) || e || '');
+  if(/PERMISSION_DENIED/i.test(m)) return 'データベースのルールで拒否されました。ルールを貼り付けて「公開」したか確認してください。';
+  if(/network|offline|failed to fetch/i.test(m)) return '通信できません。電波やWi-Fiを確認してください。';
+  return m || 'エラーが発生しました';
+}
+async function guard(fn){
+  try{ S.err = ''; await fn(); }
+  catch(e){ S.err = explain(e); S.busy = false; render(); }
+}
+
+/* =====================================================================
+   起動
+   ===================================================================== */
+async function boot(){
+  S.name = store.getItem(LS_NAME) || '';
+  S.joinCode = (new URLSearchParams(location.search).get('room') || '').toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,6);
+  render();
+  try{
+    backend = MOCK ? createMockBackend() : await createFirebaseBackend();
+    if(!backend){ S.boot = false; S.needConfig = true; render(); return; }
+    S.uid = await backend.init();
+    S.boot = false;
+    const sess = loadSession();
+    if(sess && sess.code){ await resumeSession(sess); }
+    render();
+  }catch(e){
+    S.boot = false; S.err = 'Firebaseに接続できません。' + explain(e); render();
+  }
+}
+async function resumeSession(sess){
+  try{
+    if(sess.host){
+      const saved = await backend.get(`rooms/${sess.code}/host/state`);
+      if(!saved){ clearSession(); return; }
+      restoreEngine(saved);
+      enterRoom(sess.code, true);
+      publish(E.phase !== 'lobby');
+    } else {
+      const pub = await backend.get(`rooms/${sess.code}/public`);
+      const mem = await backend.get(`rooms/${sess.code}/members`);
+      if(!pub || !mem || !mem[S.uid]){ clearSession(); return; }
+      enterRoom(sess.code, false);
+    }
+  }catch(e){ clearSession(); }
+}
+function restoreEngine(saved){
+  const base = newEngine();
+  E = Object.assign(base, saved || {});
+  E.settings = Object.assign(base.settings, (saved && saved.settings) || {});
+  E.players = toArr(E.players); E.usedWords = toArr(E.usedWords);
+  E.ready = E.ready || {}; E.roles = E.roles || {}; E.history = E.history || {};
+}
+
+/* =====================================================================
+   部屋の作成・参加・退出
+   ===================================================================== */
+async function createRoom(){
+  const name = cleanName(($('nameInput') && $('nameInput').value) || S.name);
+  if(!name){ S.err = '名前を入力してください'; return render(); }
+  S.name = name; store.setItem(LS_NAME, name); prepareAudio();
+  S.busy = true; S.err = ''; render();
+  let made = '';
+  for(let t=0; t<8 && !made; t++){
+    const code = genCode();
+    E = newEngine();
+    const room = {
+      hostUid: S.uid, createdAt: backend.serverNow(),
+      public: buildPublic(),
+      members: {[S.uid]: {name, joinedAt: backend.serverNow(), online:true}},
+      host: {state: E}
+    };
+    try{ await backend.set('rooms/' + code, clean(room)); made = code; }
+    catch(e){ if(!/PERMISSION_DENIED/i.test(String(e && e.message || e))) throw e; }
+  }
+  S.busy = false;
+  if(!made){ S.err = '部屋を作れませんでした。データベースのルールを貼り付けて「公開」したか確認してください。'; return render(); }
+  enterRoom(made, true);
+}
+async function joinRoom(){
+  const name = cleanName(($('nameInput') && $('nameInput').value) || S.name);
+  const code = (($('codeInput') && $('codeInput').value) || S.joinCode).toUpperCase().replace(/[^A-Z0-9]/g,'');
+  if(!name){ S.err = '名前を入力してください'; return render(); }
+  if(code.length !== 6){ S.err = '参加コード(6文字)を入力してください'; return render(); }
+  S.name = name; S.joinCode = code; store.setItem(LS_NAME, name); prepareAudio();
+  S.busy = true; S.err = ''; render();
+  const pub = await backend.get(`rooms/${code}/public`);
+  if(!pub){ S.busy = false; S.err = '部屋が見つかりません。コードを確認してください。'; return render(); }
+  const mem = (await backend.get(`rooms/${code}/members`)) || {};
+  const mine = mem[S.uid];
+  if(!mine){
+    if(pub.phase !== 'lobby'){ S.busy = false; S.err = 'ゲーム進行中のため参加できません。ホストに「ロビーに戻る」を頼んでください。'; return render(); }
+    if(Object.keys(mem).length >= MAX_PLAYERS){ S.busy = false; S.err = `満員です(最大${MAX_PLAYERS}人)`; return render(); }
+    if(Object.values(mem).some(m => m && m.name === name)){ S.busy = false; S.err = '同じ名前の人がいます。名前を変えてください。'; return render(); }
+  }
+  await backend.set(`rooms/${code}/members/${S.uid}`, {name: mine ? mine.name : name, joinedAt: mine ? mine.joinedAt : backend.serverNow(), online:true});
+  S.busy = false;
+  enterRoom(code, false);
+}
+function teardown(){
+  unsubs.forEach(u => { try{ u(); }catch(e){} }); unsubs = [];
+  [hostTimer, uiTimer, lockTimer].forEach(t => t && clearInterval(t)); hostTimer = uiTimer = lockTimer = null;
+  S.pub = null; S.members = {}; S.view = null; S.memberSeen = false; S.lockGame = ''; S.peek = false;
+}
+function leaveLocal(msg){
+  teardown(); clearSession();
+  S.code = ''; S.isHost = false; E = newEngine();
+  if(msg !== undefined) S.err = msg;
+  render();
+}
+function enterRoom(code, isHost){
+  teardown();
+  S.code = code; S.isHost = isHost; saveSession(); S.err = '';
+  let sawPub = false;
+  unsubs.push(backend.onValue(`rooms/${code}/public`, (v, err) => {
+    if(err){ S.err = explain(err); render(); return; }
+    if(v === null){ leaveLocal(sawPub ? '部屋が閉じられました。' : '部屋が見つかりません。'); return; }
+    sawPub = true; onPublic(v);
+  }));
+  unsubs.push(backend.onValue(`rooms/${code}/members`, (v, err) => {
+    if(err) return;
+    S.members = v || {};
+    if(S.members[S.uid]) S.memberSeen = true;
+    else if(S.memberSeen && !S.isHost){ leaveLocal('ホストにより部屋から外されました。'); return; }
+    render();
+  }));
+  unsubs.push(backend.onValue(`rooms/${code}/views/${S.uid}`, (v, err) => {
+    if(err) return;
+    S.view = v; updateLockState(); render();
+  }));
+  if(isHost){
+    unsubs.push(backend.onValue(`rooms/${code}/actions`, (v, err) => { if(!err) hostOnActions(v || {}); }));
+    hostTimer = setInterval(hostTick, 300);
+  }
+  const mpath = `rooms/${code}/members/${S.uid}`;
+  unsubs.push(backend.onConnected(c => {
+    if(!c) return;
+    backend.onDisconnectUpdate(mpath, {online:false});
+    Promise.resolve(backend.update(mpath, {online:true})).catch(() => {});
+  }));
+  requestWake();
+  render();
+}
+async function leaveRoom(){
+  if(!confirm('この部屋から退出しますか?')) return;
+  try{ if(!S.isHost) await backend.remove(`rooms/${S.code}/members/${S.uid}`); }catch(e){}
+  leaveLocal('');
+}
+async function closeRoom(){
+  if(!confirm('部屋を閉じますか?全員がゲームから抜けます。')) return;
+  try{ await backend.remove('rooms/' + S.code); }catch(e){ S.err = explain(e); return render(); }
+  leaveLocal('');
+}
+
+/* =====================================================================
+   みんなに見える情報(public)・自分専用の情報(views)の組み立て
+   ===================================================================== */
+function buildPublic(){
+  const revealed = E.revealed ? {
+    master: E.players.find(u => E.roles[u] === 'master') || '',
+    insider: E.players.find(u => E.roles[u] === 'insider') || ''
+  } : null;
+  return {
+    hostUid: S.uid, phase: E.phase, gameId: E.gameId, settings: E.settings,
+    players: E.players, ready: E.ready,
+    endAt: E.endAt, segmentMs: E.segmentMs, extensions: E.extensions,
+    answer: E.phase === 'answer' ? {word: E.word, genreLabel: E.genreLabel} : null,
+    revealed, v: Date.now()
+  };
+}
+function buildViews(){
+  const v = {};
+  E.players.forEach(uid => {
+    const role = E.roles[uid];
+    v[uid] = {gameId: E.gameId, role, word: role === 'citizen' ? null : E.word, genreLabel: E.genreLabel};
+  });
+  return v;
+}
+let publishChain = Promise.resolve();
+function publish(withViews){
+  const upd = {public: clean(buildPublic()), 'host/state': clean(E)};
+  if(withViews) upd.views = clean(buildViews());
+  const path = 'rooms/' + S.code;
+  publishChain = publishChain.then(() => backend.update(path, upd)).catch(e => { S.err = explain(e); render(); });
+  return publishChain;
+}
+
+/* =====================================================================
+   ホスト側のゲーム進行
+   ===================================================================== */
+function sortedMembers(){
+  return Object.entries(S.members || {}).filter(([,m]) => m && m.name)
+    .map(([uid, m]) => ({uid, name: m.name, joinedAt: m.joinedAt || 0, online: m.online !== false}))
+    .sort((a,b) => a.joinedAt - b.joinedAt || (a.uid < b.uid ? -1 : 1));
+}
+function runExceeded(hist, role, maxRun){
+  if(!maxRun) return false;
+  const h = toArr(hist);
+  return h.length >= maxRun && h.slice(-maxRun).every(r => r === role);
+}
+function drawRoles(uids, fixedMaster){
+  const maxRun = fixedMaster ? {insider:2} : INSIDER_MAX_RUN;
+  let last = null;
+  for(let t=0; t<1000; t++){
+    const r = {}; uids.forEach(u => r[u] = 'citizen');
+    if(!fixedMaster){ const o = [...uids]; shuffle(o); r[o[0]] = 'master'; r[o[1]] = 'insider'; }
+    else { r[fixedMaster] = 'master'; const o = uids.filter(u => u !== fixedMaster); shuffle(o); r[o[0]] = 'insider'; }
+    last = r;
+    if(!uids.some(u => runExceeded(E.history[u], r[u], maxRun[r[u]]))) return r;
+  }
+  return last;
+}
+function pickWord(genreKey){
+  const pool = genreKey === 'all'
+    ? Object.entries(INSIDER_GENRES).filter(([k,g]) => k !== 'all' && !g.excludeFromAll).flatMap(([k,g]) => g.words.map(w => ({w, label:g.label})))
+    : INSIDER_GENRES[genreKey].words.map(w => ({w, label: INSIDER_GENRES[genreKey].label}));
+  let used = new Set(toArr(E.usedWords));
+  let cands = pool.filter(x => !used.has(x.w));
+  if(!cands.length){ used = new Set(); cands = pool; }
+  const pick = cands[Math.floor(Math.random()*cands.length)];
+  used.add(pick.w); E.usedWords = [...used];
+  return pick;
+}
+function hostStart(){
+  const mems = sortedMembers();
+  if(mems.length < MIN_PLAYERS){ S.err = `最低${MIN_PLAYERS}人必要です`; return render(); }
+  S.err = '';
+  const uids = mems.map(m => m.uid), set = E.settings;
+  let fixed = null;
+  if(set.masterMode === 'order'){ const li = uids.indexOf(E.lastMasterUid); fixed = uids[li === -1 ? 0 : (li + 1) % uids.length]; }
+  else if(set.masterMode === 'pick' && uids.includes(set.masterPick)) fixed = set.masterPick;
+  const roles = drawRoles(uids, fixed);
+  const pick = pickWord(set.genre);
+  E.gameId = genGameId(); E.players = uids; E.roles = roles; E.word = pick.w; E.genreLabel = pick.label;
+  E.ready = {}; E.extensions = 0; E.revealed = false; E.endAt = 0; E.segmentMs = 0; E.phase = 'confirm';
+  Object.entries(roles).forEach(([u,r]) => { const h = toArr(E.history[u]); h.push(r); E.history[u] = h.slice(-6); });
+  E.lastMasterUid = uids.find(u => roles[u] === 'master') || '';
+  publish(true);
+}
+function hostOnActions(actions){
+  if(E.phase !== 'confirm') return;
+  let changed = false;
+  for(const [uid, a] of Object.entries(actions)){
+    if(a && a.type === 'ready' && a.gameId === E.gameId && E.players.includes(uid) && !E.ready[uid]){ E.ready[uid] = true; changed = true; }
+  }
+  if(!changed) return;
+  if(E.players.every(u => E.ready[u])) startCountdown(E.settings.minutes * 60000);
+  else publish(false);
+}
+function startCountdown(ms){
+  E.phase = 'countdown'; E.segmentMs = ms; E.endAt = backend.serverNow() + ms;
+  publish(false);
+}
+function hostTick(){
+  if(S.isHost && E.phase === 'countdown' && backend.serverNow() >= E.endAt){ E.phase = 'timeup'; publish(false); }
+}
+
+/* =====================================================================
+   画面のためのデータ変化の検知(ビープ音・3秒ロック・タイマー)
+   ===================================================================== */
+function onPublic(v){
+  const prev = S.pub; S.pub = v;
+  if(prev && prev.phase === 'countdown' && v.phase === 'timeup') beep();
+  updateLockState();
+  render();
+}
+function updateLockState(){
+  const p = S.pub, v = S.view;
+  if(p && v && p.phase === 'confirm' && v.gameId === p.gameId && S.lockGame !== v.gameId){
+    S.lockGame = v.gameId; S.lockUntil = Date.now() + REVEAL_LOCK_MS;
+  }
+}
+function isLocked(){ return Date.now() < S.lockUntil; }
+function tickUi(){
+  const p = S.pub;
+  if(!p || p.phase !== 'countdown'){ if(uiTimer){ clearInterval(uiTimer); uiTimer = null; } return; }
+  const remain = p.endAt - backend.serverNow();
+  if($('timer')) $('timer').textContent = fmtTime(remain);
+  if($('bar')) $('bar').style.width = Math.max(0, Math.min(100, remain / (p.segmentMs || 1) * 100)) + '%';
+  if($('waitHost')) $('waitHost').style.display = remain <= 0 ? 'block' : 'none';
+}
+function tickLock(){
+  const hint = $('lockHint'), btn = $('confirmBtn');
+  if(!hint && !btn){ if(lockTimer){ clearInterval(lockTimer); lockTimer = null; } return; }
+  const remain = S.lockUntil - Date.now();
+  if(remain > 0){ if(hint) hint.textContent = `あと${Math.ceil(remain/1000)}秒でボタンを押せます`; return; }
+  if(hint) hint.remove();
+  if(btn){ btn.disabled = false; btn.style.opacity = '1'; }
+  if(lockTimer){ clearInterval(lockTimer); lockTimer = null; }
+}
+function afterRender(){
+  const p = S.pub;
+  if(p && p.phase === 'countdown'){ if(!uiTimer) uiTimer = setInterval(tickUi, 200); tickUi(); }
+  else if(uiTimer){ clearInterval(uiTimer); uiTimer = null; }
+  if($('confirmBtn') && isLocked()){ if(!lockTimer) lockTimer = setInterval(tickLock, 200); }
+}
+
+/* 音・画面ロック防止 */
+function prepareAudio(){
+  try{
+    const AC = window.AudioContext || window.webkitAudioContext; if(!AC) return;
+    if(!audioCtx) audioCtx = new AC();
+    if(audioCtx.state === 'suspended') audioCtx.resume();
+  }catch(e){}
+}
+function beep(){
+  window.__beeps = (window.__beeps || 0) + 1;
+  try{
+    if(audioCtx){
+      for(let i=0;i<3;i++){
+        const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+        o.type = 'sine'; o.frequency.value = 880; g.gain.value = 0.25; o.connect(g); g.connect(audioCtx.destination);
+        const t = audioCtx.currentTime + i*0.4; o.start(t); o.stop(t + 0.2);
+      }
+    }
+  }catch(e){}
+  try{ if(navigator.vibrate) navigator.vibrate([200,100,200]); }catch(e){}
+}
+async function requestWake(){
+  try{
+    if('wakeLock' in navigator && !wakeLock){
+      wakeLock = await navigator.wakeLock.request('screen');
+      wakeLock.addEventListener('release', () => { wakeLock = null; });
+    }
+  }catch(e){}
+}
+document.addEventListener('visibilitychange', () => { if(document.visibilityState === 'visible' && S.code) requestWake(); });
+
+/* =====================================================================
+   画面
+   ===================================================================== */
+function panel(inner){ return `<div class="panel">${inner}</div>`; }
+function errBox(){ return S.err ? `<p class="errtext">${esc(S.err)}</p>` : ''; }
+function nameOf(uid){ const m = S.members && S.members[uid]; return m && m.name ? m.name : '(退出済み)'; }
+function joinLink(){ return location.origin + location.pathname + '?room=' + S.code + (MOCK ? '&mock=1' : ''); }
+function roomFoot(){
+  return `<div class="roomfoot">部屋コード ${esc(S.code)}
+    ${S.isHost ? '<button onclick="A.closeRoom()">部屋を閉じる</button>' : '<button onclick="A.leaveRoom()">退出する</button>'}</div>`;
+}
+
+function screenBoot(){ return panel(`<div class="callwrap"><div class="who" style="font-size:20px;">読み込み中…</div></div>`); }
+function screenNeedConfig(){
+  return panel(`
+    <div class="eyebrow">インサイダーゲーム(オンライン試作)</div>
+    <h1>あと1か所の設定が必要です</h1>
+    <p class="lead">ファイルの上のほうにある <b>FIREBASE_CONFIG</b> の <b>databaseURL</b> が空欄です。Firebaseの「Realtime Database」の画面に表示されているURLを、ダブルクォーテーションの間に貼り付けて保存してください。</p>
+    <p class="note">例: https://party-games-b376b-default-rtdb.asia-southeast1.firebasedatabase.app</p>`);
+}
+function screenHome(){
+  return panel(`
+    <div class="eyebrow">インサイダーゲーム(オンライン試作)</div>
+    <h1>部屋に入る</h1>
+    <p class="lead">それぞれの端末で参加するインサイダーゲームです。ホストが部屋を作り、みんなが参加コードで入ります。</p>
+    ${errBox()}
+    <label>あなたの名前</label>
+    <input type="text" id="nameInput" value="${esc(S.name)}" maxlength="20" oninput="A.setName(this.value)" placeholder="例:山田">
+    <label>参加コード(6文字)</label>
+    <input type="text" id="codeInput" value="${esc(S.joinCode)}" maxlength="6" oninput="A.setJoinCode(this)" placeholder="例:ABC234" style="letter-spacing:0.2em; text-transform:uppercase;">
+    <button class="btn btn-primary" onclick="A.joinRoom()" ${S.busy ? 'disabled style="opacity:.5"' : ''}>参加する</button>
+    <div class="divider"></div>
+    <button class="btn" onclick="A.createRoom()" ${S.busy ? 'disabled style="opacity:.5"' : ''}>新しい部屋を作る(ホストになる)</button>`);
+}
+
+function genreLabel(key){ return INSIDER_GENRES[key] ? INSIDER_GENRES[key].label : key; }
+function masterModeLabel(set){
+  if(set.masterMode === 'order') return '順番';
+  if(set.masterMode === 'pick') return 'プレイヤー指定(' + nameOf(set.masterPick) + ')';
+  return 'ランダム';
+}
+function screenLobby(){
+  const set = S.pub.settings || {}, mems = sortedMembers();
+  const memRows = mems.map(m => `
+    <div class="mrow"><span><span class="dot ${m.online ? '' : 'off'}"></span>${esc(m.name)}
+      ${m.uid === S.pub.hostUid ? ' <span class="badge">ホスト</span>' : ''}${m.uid === S.uid ? ' <span class="small">(あなた)</span>' : ''}</span>
+      ${S.isHost && m.uid !== S.uid ? `<button class="btn btn-sub" onclick="A.kick('${m.uid}')">外す</button>` : ''}</div>`).join('');
+  let settingsHtml;
+  if(S.isHost){
+    const gchips = Object.entries(INSIDER_GENRES).map(([k,g]) => `<span class="chip pick ${set.genre===k?'sel':''}" onclick="A.setGenre('${k}')">${esc(g.label)}</span>`).join('');
+    const mchips = [3,5,7,10].map(m => `<span class="chip pick ${set.minutes===m?'sel':''}" onclick="A.setMinutes(${m})">${m}分</span>`).join('');
+    const modes = [['random','ランダム'],['order','順番'],['pick','プレイヤー指定']].map(([k,l]) => `<span class="chip pick ${set.masterMode===k?'sel':''}" onclick="A.setMasterMode('${k}')">${l}</span>`).join('');
+    const pickSel = set.masterMode === 'pick'
+      ? `<select onchange="A.setMasterPick(this.value)">${mems.map(m => `<option value="${m.uid}" ${set.masterPick===m.uid?'selected':''}>${esc(m.name)}</option>`).join('')}</select>` : '';
+    settingsHtml = `
+      <label>お題のジャンル</label><div class="chipwrap">${gchips}</div>
+      <label>制限時間</label><div class="chipwrap">${mchips}</div>
+      <label>マスターの決め方</label><div class="chipwrap">${modes}</div>${pickSel}
+      ${mems.some(m => !m.online) ? '<p class="hint">オフラインの人がいます。必要なら「外す」で外してください。</p>' : ''}
+      <button class="btn btn-primary" id="startBtn" ${mems.length < MIN_PLAYERS ? 'disabled style="opacity:.4"' : ''} onclick="A.start()">ゲーム開始(${mems.length}人)</button>
+      ${mems.length < MIN_PLAYERS ? `<p class="hint">開始には${MIN_PLAYERS}人以上が必要です。</p>` : ''}`;
+  } else {
+    settingsHtml = `
+      <p class="hint">ジャンル:${esc(genreLabel(set.genre))} ・ 制限時間:${set.minutes}分 ・ マスター:${esc(masterModeLabel(set))}</p>
+      <p class="lead" style="text-align:center;">ホストが開始するのを待っています…</p>`;
+  }
+  return panel(`
+    <div class="eyebrow">ロビー</div>
+    <div class="small" style="text-align:center;">参加コード</div>
+    <div class="codebig">${esc(S.code)}</div>
+    ${S.isHost ? `
+      <div class="linkbox">${esc(joinLink())}</div>
+      <div class="row" style="gap:8px; margin-bottom:6px;">
+        <button class="btn" style="margin:0;" onclick="A.copyLink()">コピー</button>
+        <button class="btn" style="margin:0;" onclick="A.shareLink()">共有</button>
+      </div>` : ''}
+    ${errBox()}
+    <label>参加者(${mems.length}/${MAX_PLAYERS}人)</label>
+    ${memRows}
+    ${settingsHtml}`) + roomFoot();
+}
+
+function myCard(){
+  const v = S.view, r = INSIDER_ROLES[v.role];
+  return `
+    <div class="card3d"><div class="cardface">
+      <div class="roleicon">${r.emoji}</div>
+      <div class="rolename">${r.name}</div>
+      <div class="roledesc">${r.desc}</div>
+      ${r.hasWord ? `
+        <div class="divider" style="width:100%;"></div>
+        <div class="small">お題(${esc(v.genreLabel)})</div>
+        <div class="rolename" style="font-size:30px;">${esc(v.word)}</div>` : `<div class="hint" style="margin-top:10px;">お題は知らされていません</div>`}
+    </div></div>`;
+}
+function inThisGame(){ const p = S.pub; return !!(p && toArr(p.players).includes(S.uid) && S.view && S.view.gameId === p.gameId); }
+function notInGameScreen(){
+  return panel(`<div class="callwrap"><div class="eyebrow">ゲーム進行中</div><div class="who" style="font-size:22px;">このゲームには参加していません</div>
+    <div class="msg">次のゲームから参加できます。ホストが「ロビーに戻る」を押すまでお待ちください。</div></div>`) + roomFoot();
+}
+function peekBlock(){
+  if(!inThisGame()) return '';
+  return S.peek
+    ? `${myCard()}<button class="btn btn-sub" onclick="A.togglePeek()">隠す</button>`
+    : `<button class="btn btn-sub" onclick="A.togglePeek()">自分の役職・お題をもう一度見る</button>`;
+}
+
+function screenConfirm(){
+  const p = S.pub;
+  if(!inThisGame()) return toArr(p.players).includes(S.uid) ? panel(`<div class="callwrap"><div class="who" style="font-size:20px;">役職を受け取っています…</div></div>`) + roomFoot() : notInGameScreen();
+  const players = toArr(p.players), ready = p.ready || {};
+  const readyCount = players.filter(u => ready[u]).length;
+  const done = !!ready[S.uid];
+  if(!done){
+    const isLast = readyCount === players.length - 1;
+    return panel(`
+      <div class="eyebrow">役職の確認 (${readyCount}/${players.length}人が確認済み)</div>
+      ${myCard()}
+      ${isLast ? '<p class="hint">あなたが最後です。ボタンを押すとカウントダウンが始まります。</p>' : ''}
+      ${isLocked() ? `<p class="hint lockhint" id="lockHint">あと${Math.ceil((S.lockUntil-Date.now())/1000)}秒でボタンを押せます</p>` : ''}
+      <button class="btn btn-primary" id="confirmBtn" ${isLocked() ? 'disabled style="opacity:.4"' : ''} onclick="A.confirmMine()">確認した</button>`) + roomFoot();
+  }
+  const waiting = players.filter(u => !ready[u]);
+  return panel(`
+    <div class="callwrap">
+      <div class="eyebrow">確認済み</div>
+      <div class="who" style="font-size:22px;">他の人を待っています</div>
+      <div class="msg">${readyCount}/${players.length}人が確認済み<br>まだ:${waiting.map(u => esc(nameOf(u))).join('、')}</div>
+    </div>
+    ${peekBlock()}
+    ${S.isHost ? `<button class="btn btn-danger" onclick="A.forceStart()">待たずにカウントダウンを始める</button>` : ''}`) + roomFoot();
+}
+
+function screenCountdown(){
+  const p = S.pub, remain = p.endAt - backend.serverNow();
+  return panel(`
+    <div class="callwrap">
+      <div class="eyebrow">カウントダウン${p.extensions > 0 ? '(延長' + p.extensions + '回目)' : ''}</div>
+      <div id="timer" style="font-family:var(--font-display); font-size:76px; letter-spacing:0.04em; margin:6px 0 14px;">${fmtTime(remain)}</div>
+      <div class="barrow" style="margin:0 6px 20px;"><div class="bartrack"><div id="bar" class="barfill" style="width:${Math.max(0, Math.min(100, remain/(p.segmentMs||1)*100))}%;"></div></div></div>
+      <div class="msg">市民はマスターに質問して、お題を当ててください。<br>マスターは「はい」「いいえ」「わからない」だけで答えます。</div>
+      <p class="hint" id="waitHost" style="display:${remain <= 0 ? 'block' : 'none'};">時間です。ホストの操作を待っています…</p>
+      ${S.isHost ? `<button class="btn btn-primary" onclick="A.solved()">正解が出た(お題の答えを表示)</button>` : '<p class="hint">正解が出たら、ホストが答えを表示します。</p>'}
+    </div>
+    ${peekBlock()}`) + roomFoot();
+}
+function screenTimeup(){
+  const p = S.pub;
+  return panel(`
+    <div class="callwrap">
+      <div class="eyebrow">タイムアップ</div>
+      <div class="who">時間切れです</div>
+      ${S.isHost ? `
+        <div class="msg">延長してもう少し続けるか、お題の答えを表示するかを選んでください。${p.extensions > 0 ? '<br>(これまでの延長:' + p.extensions + '回)' : ''}</div>
+        <button class="btn btn-primary" onclick="A.extend()">延長する(+${Math.round(EXTEND_MS/60000*10)/10}分)</button>
+        <button class="btn btn-danger" onclick="A.showAnswer()">お題の答えを表示</button>` : `<div class="msg">ホストが、延長か答えの表示かを選びます…</div>`}
+    </div>
+    ${peekBlock()}`) + roomFoot();
+}
+function screenAnswer(){
+  const p = S.pub, a = p.answer || {word:'', genreLabel:''}, rev = p.revealed;
+  return panel(`
+    <div class="eyebrow center" style="text-align:center;">お題の答え(${esc(a.genreLabel)})</div>
+    <div class="card3d"><div class="cardface pop-in">
+      <div class="roleicon">💡</div>
+      <div class="rolename" style="font-size:34px;">${esc(a.word)}</div>
+    </div></div>
+    ${rev ? `
+      <h3>役職の公開</h3>
+      <div class="resultlist">
+        <div class="resultrow"><span class="rname">${esc(nameOf(rev.master))}さん</span><span class="badge">${INSIDER_ROLES.master.emoji} マスター</span></div>
+        <div class="resultrow"><span class="rname">${esc(nameOf(rev.insider))}さん</span><span class="badge wolf">${INSIDER_ROLES.insider.emoji} インサイダー</span></div>
+      </div>` : (S.isHost ? `<button class="btn btn-sub" onclick="A.revealRoles()">マスターとインサイダーを公開する</button>` : '<p class="hint" style="text-align:center;">ホストが役職を公開するのを待ちましょう。</p>')}
+    ${S.isHost ? `
+      <button class="btn btn-primary" onclick="A.again()">もう一度遊ぶ(同じ設定)</button>
+      <button class="btn btn-sub" onclick="A.toLobby()">ロビーに戻る(設定を変える・参加者を入れ替える)</button>` : ''}`) + roomFoot();
+}
+
+let lastRenderKey = '';
+function render(){
+  const app = $('app'); if(!app) return;
+  let html, key;
+  if(S.boot){ html = screenBoot(); key = 'boot'; }
+  else if(S.needConfig){ html = screenNeedConfig(); key = 'config'; }
+  else if(!S.code){ html = screenHome(); key = 'home'; }
+  else if(!S.pub){ html = screenBoot(); key = 'loading'; }
+  else {
+    key = S.pub.phase;
+    if(key === 'lobby') html = screenLobby();
+    else if(key === 'confirm') html = screenConfirm();
+    else if(key === 'countdown') html = screenCountdown();
+    else if(key === 'timeup') html = screenTimeup();
+    else html = screenAnswer();
+  }
+  app.innerHTML = html;
+  if(key !== lastRenderKey){ window.scrollTo(0, 0); lastRenderKey = key; }
+  afterRender();
+}
+
+/* =====================================================================
+   ボタンの操作
+   ===================================================================== */
+window.A = {
+  setName(v){ S.name = v; store.setItem(LS_NAME, v); },
+  setJoinCode(el){ el.value = el.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6); S.joinCode = el.value; },
+  createRoom(){ guard(createRoom); },
+  joinRoom(){ guard(joinRoom); },
+  leaveRoom(){ guard(leaveRoom); },
+  closeRoom(){ guard(closeRoom); },
+  async copyLink(){
+    try{ await navigator.clipboard.writeText(joinLink()); S.err = ''; alert('参加リンクをコピーしました。'); }
+    catch(e){ prompt('このリンクをコピーして共有してください', joinLink()); }
+  },
+  async shareLink(){
+    try{ if(navigator.share) await navigator.share({title:'インサイダーゲーム', text:'参加コード ' + S.code, url: joinLink()}); else await this.copyLink(); }
+    catch(e){}
+  },
+  kick(uid){ if(S.isHost && E.phase === 'lobby') guard(() => backend.remove(`rooms/${S.code}/members/${uid}`)); },
+  setGenre(k){ if(S.isHost){ E.settings.genre = k; publish(false); } },
+  setMinutes(m){ if(S.isHost){ E.settings.minutes = m; publish(false); } },
+  setMasterMode(k){ if(S.isHost){ E.settings.masterMode = k; if(k === 'pick' && !E.settings.masterPick){ const m = sortedMembers()[0]; E.settings.masterPick = m ? m.uid : ''; } publish(false); } },
+  setMasterPick(uid){ if(S.isHost){ E.settings.masterPick = uid; publish(false); } },
+  start(){ if(S.isHost) guard(async () => { prepareAudio(); hostStart(); }); },
+  forceStart(){ if(S.isHost && E.phase === 'confirm') startCountdown(E.settings.minutes * 60000); },
+  solved(){ if(S.isHost && E.phase === 'countdown'){ E.phase = 'answer'; publish(false); } },
+  extend(){ if(S.isHost && E.phase === 'timeup'){ prepareAudio(); E.extensions += 1; startCountdown(EXTEND_MS); } },
+  showAnswer(){ if(S.isHost && E.phase === 'timeup'){ E.phase = 'answer'; publish(false); } },
+  revealRoles(){ if(S.isHost && E.phase === 'answer'){ E.revealed = true; publish(false); } },
+  again(){ if(S.isHost && E.phase === 'answer') guard(async () => hostStart()); },
+  toLobby(){
+    if(!S.isHost) return;
+    E.phase = 'lobby'; E.players = []; E.roles = {}; E.word = ''; E.ready = {}; E.endAt = 0; E.revealed = false; E.gameId = '';
+    publish(true);
+  },
+  confirmMine(){
+    if(isLocked() || !S.pub || !S.view) return;
+    prepareAudio();
+    guard(() => backend.set(`rooms/${S.code}/actions/${S.uid}`, {type:'ready', gameId:S.pub.gameId, t:backend.serverNow()}));
+  },
+  togglePeek(){ S.peek = !S.peek; render(); }
+};
+
+if(MOCK) window.__t = {S, E: () => E, backend: () => backend, beeps: () => window.__beeps || 0};
+boot();
+</script>
+</body>
+</html>
