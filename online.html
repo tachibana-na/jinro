@@ -230,7 +230,7 @@ const FIREBASE_CONFIG = {
   storageBucket: "party-games-b376b.firebasestorage.app",
   messagingSenderId: "551355226518",
   appId: "1:551355226518:web:736c4ddf6666e6ae35e5b7",
-  databaseURL: "https://party-games-b376b-default-rtdb.asia-southeast1.firebasedatabase.app"   // ← Realtime Database のURLを貼る(例: https://party-games-b376b-default-rtdb.asia-southeast1.firebasedatabase.app)
+  databaseURL: ""   // ← Realtime Database のURLを貼る(例: https://party-games-b376b-default-rtdb.asia-southeast1.firebasedatabase.app)
 };
 const FB_VERSION = '12.10.0';
 
@@ -2025,7 +2025,7 @@ if(MOCK) window.__t = {S, E: () => E, backend: () => backend, beeps: () => windo
   /* ---- 勝敗判定(1台版と同じ) ---- */
   function countSides(g){
     const al = aliveList(g);
-    const wolfSide = al.filter(p => p.role === 'wolf' || p.role === 'paparazzi').length;
+    const wolfSide = al.filter(p => p.role === 'wolf').length;       // 人数の計算で「人狼側」に数えるのは人狼だけ(狂人・パパラッチは村人側として数える)
     const wolves = al.filter(p => p.role === 'wolf').length;
     return {wolves, wolfSide, villageSide: al.length - wolfSide};
   }

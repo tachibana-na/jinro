@@ -303,7 +303,7 @@ function renderLogPanel(){
 }
 
 function alivePlayers(){ return state.players.filter(p=>p.alive); }
-function aliveWolfSide(){ return alivePlayers().filter(p=>p.role==='wolf' || p.role==='paparazzi'); }
+function aliveWolfSide(){ return alivePlayers().filter(p=>p.role==='wolf'); }   // 人数の計算で「人狼側」に数えるのは人狼だけ(狂人・パパラッチは村人側として数える)
 function playerById(id){ return state.players.find(p=>p.id===id); }
 
 /* ---------- render dispatch ---------- */
