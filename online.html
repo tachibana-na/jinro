@@ -209,6 +209,7 @@ textarea:focus{outline:1px solid var(--mist);}
 .roomfoot button{background:none; border:none; color:var(--silver-dim); text-decoration:underline; font-size:12px; cursor:pointer; padding:0 6px; font-family:var(--font-body);}
 .linkbox{word-break:break-all; font-size:12px; color:var(--silver-dim); background:var(--bg-panel-lighter); border:1px solid var(--line); border-radius:10px; padding:8px 10px; margin:6px 0 10px; user-select:text;}
 .itorow.me{border-color:var(--amber);}
+.noticebar{background:rgba(111,207,151,0.12); border:1px solid rgba(111,207,151,0.4); border-radius:12px; padding:10px 14px; margin-bottom:12px; font-size:13px; text-align:center;}
 .note{font-size:12px; color:var(--silver-dim); line-height:1.7;}
 </style>
 </head>
@@ -230,7 +231,7 @@ const FIREBASE_CONFIG = {
   storageBucket: "party-games-b376b.firebasestorage.app",
   messagingSenderId: "551355226518",
   appId: "1:551355226518:web:736c4ddf6666e6ae35e5b7",
-  databaseURL: "https://party-games-b376b-default-rtdb.asia-southeast1.firebasedatabase.app"   // ← Realtime Database のURLを貼る(例: https://party-games-b376b-default-rtdb.asia-southeast1.firebasedatabase.app)
+  databaseURL: ""   // ← Realtime Database のURLを貼る(例: https://party-games-b376b-default-rtdb.asia-southeast1.firebasedatabase.app)
 };
 const FB_VERSION = '12.10.0';
 
@@ -238,6 +239,11 @@ const MOCK = new URLSearchParams(location.search).has('mock');
 const store = MOCK ? sessionStorage : localStorage;       // 擬似モードではタブごとに別の端末として扱う
 const LS_NAME = 'party.name', LS_SESSION = 'party.session';
 const MAX_PLAYERS = 20;
+const ROOM_TTL_MS = 24 * 60 * 60 * 1000;        // 部屋の有効期間(ホストの端末が最後に書き込んでから24時間)
+const EXPIRY_REFRESH_MS = 10 * 60 * 1000;       // 有効期間の更新は、最短でこの間隔(書き込みを減らすため)
+const MEMBER_OFFLINE_MS = 10 * 60 * 1000;       // ロビーで、この時間つながっていない人は、ホストの端末が自動で外す
+const HOST_GONE_MS = 5 * 60 * 1000;             // ホストがこの時間つながっていなければ、参加者がホストを引き継げる
+const TS = '__SERVER_TS__';                     // 「サーバーの時刻」を書き込むための目印
 
 const INSIDER_GENRES = {
   all:    {label:'おまかせ(全ジャンル)', words:[]},
@@ -431,7 +437,17 @@ async function createFirebaseBackend(){
     remove(path){ return DB.remove(DB.ref(db, path)); },
     onValue(path, cb){ return DB.onValue(DB.ref(db, path), s => cb(s.val()), e => cb(undefined, e)); },
     onConnected(cb){ return DB.onValue(DB.ref(db, '.info/connected'), s => cb(!!s.val())); },
-    onDisconnectUpdate(path, o){ try{ DB.onDisconnect(DB.ref(db, path)).update(o); }catch(e){} }
+    onDisconnectUpdate(path, o){
+      try{
+        const o2 = {}; Object.keys(o).forEach(k => { o2[k] = o[k] === TS ? DB.serverTimestamp() : o[k]; });
+        DB.onDisconnect(DB.ref(db, path)).update(o2);
+      }catch(e){}
+    },
+    /* 期限切れの部屋の一覧(cleanup/部屋コード)。ルールで「期限切れのものだけ」読める */
+    async listExpired(limit){
+      const q = DB.query(DB.ref(db, 'cleanup'), DB.orderByChild('expiresAt'), DB.endAt(Date.now() + offset - 5000), DB.limitToFirst(limit || 20));
+      const s = await DB.get(q); return s.val() || {};
+    }
   };
 }
 
@@ -457,6 +473,13 @@ function createMockBackend(){
   const denied = () => { throw new Error('PERMISSION_DENIED'); };
   /* ↓ database.rules.json と同じ内容を再現 */
   const hostOf = (db, code) => db.rooms && db.rooms[code] ? db.rooms[code].hostUid : null;
+  const nowMs = () => Date.now();
+  const takeoverOk = (db, code, val) => {   // ホストが5分以上オフラインのとき、名簿にいる人が自分をホストにできる
+    const room = db.rooms && db.rooms[code]; if(!room || val !== uid) return false;
+    const mem = room.members || {}; if(!mem[uid]) return false;
+    const old = mem[room.hostUid];
+    return !!old && old.online === false && typeof old.offlineAt === 'number' && old.offlineAt < nowMs() - HOST_GONE_MS;
+  };
   const canRead = (db, path) => {
     const p = split(path); if(p[0] !== 'rooms' || p.length < 3) return false;
     const code = p[1], sec = p[2];
@@ -466,10 +489,22 @@ function createMockBackend(){
     return false;
   };
   const canWrite = (db, path, val) => {
-    const p = split(path); if(p[0] !== 'rooms' || p.length < 2) return false;
+    const p = split(path);
+    if(p[0] === 'cleanup'){   // 期限の記録: ホストが書ける。期限が切れたものは誰でも消せる
+      if(p.length !== 2) return false;
+      const room = db.rooms ? db.rooms[p[1]] : null, cur = db.cleanup ? db.cleanup[p[1]] : null;
+      if(room && room.hostUid === uid) return true;
+      return !!cur && typeof cur.expiresAt === 'number' && cur.expiresAt < nowMs();
+    }
+    if(p[0] !== 'rooms' || p.length < 2) return false;
     const code = p[1], room = db.rooms ? db.rooms[code] : null, isHost = !!room && room.hostUid === uid;
-    if(p.length === 2) return isHost || (!room && !!val && val.hostUid === uid);
+    if(p.length === 2){
+      if(isHost || (!room && !!val && val.hostUid === uid)) return true;
+      const cur = db.cleanup ? db.cleanup[code] : null;      // 期限切れの部屋は、誰でも削除できる
+      return !!room && val === null && !!cur && typeof cur.expiresAt === 'number' && cur.expiresAt < nowMs();
+    }
     if(isHost) return true;
+    if(p.length === 3 && p[2] === 'hostUid') return takeoverOk(db, code, val);
     if((p[2] === 'members' || p[2] === 'actions' || p[2] === 'voted') && p[3] === uid) return true;
     if(p[2] === 'pool' && p.length === 4 && getAt(db, path) === null && val !== null) return true;   // 作成のみ可(上書き・削除は不可)
     return false;
@@ -479,6 +514,7 @@ function createMockBackend(){
     if(val === null || val === undefined) return;
     if(p[2] === 'members' && p.length === 4){ if(typeof val.name !== 'string' || val.name.length > 20) denied(); }
     if(p[2] === 'pool' && p.length === 4){ if(typeof val !== 'string' || val.length > 300) denied(); }
+    if(p[0] === 'cleanup' && p.length === 2){ if(typeof val.expiresAt !== 'number' || val.expiresAt > nowMs() + 172800000) denied(); }
   };
   const notify = () => { const db = load(); for(const s of subs){ const ok = canRead(db, s.path); const v = ok ? getAt(db, s.path) : null; const j = ok ? JSON.stringify(v) : 'DENIED'; if(j !== s.last){ s.last = j; ok ? s.cb(v) : s.cb(undefined, new Error('PERMISSION_DENIED')); } } };
   const save = db => { localStorage.setItem(KEY, JSON.stringify(db)); bc.postMessage(1); notify(); };
@@ -506,7 +542,8 @@ function createMockBackend(){
       return () => subs.delete(s);
     },
     onConnected(cb){ setTimeout(() => cb(true), 0); return () => {}; },
-    onDisconnectUpdate(path, o){ window.addEventListener('pagehide', () => { try{ let db = load(); for(const k of Object.keys(o)) db = setAt(db, path + '/' + k, o[k]); localStorage.setItem(KEY, JSON.stringify(db)); bc.postMessage(1); }catch(e){} }); }
+    async listExpired(limit){ const db = load(); const out = {}; Object.entries(db.cleanup || {}).filter(([,v]) => v && v.expiresAt < nowMs()).slice(0, limit || 20).forEach(([k,v]) => { out[k] = v; }); return out; },
+    onDisconnectUpdate(path, o){ window.addEventListener('pagehide', () => { try{ let db = load(); for(const k of Object.keys(o)) db = setAt(db, path + '/' + k, o[k] === TS ? nowMs() : o[k]); localStorage.setItem(KEY, JSON.stringify(db)); bc.postMessage(1); }catch(e){} }); }
   };
 }
 
@@ -526,9 +563,9 @@ const S = {
   boot:true, needConfig:false, err:'', busy:false,
   uid:null, name:'', joinCode:'',
   code:'', isHost:false, pub:null, members:{}, view:null, memberSeen:false,
-  locks:{}, ui:{}
+  locks:{}, ui:{}, notice:'', hostGoneFlag:false, promoting:false
 };
-let unsubs = [], hostTimer = null, tickTimer = null, wakeLock = null, audioCtx = null;
+let unsubs = [], hostUnsubs = [], hostTimer = null, tickTimer = null, wakeLock = null, audioCtx = null;
 
 function newEngine(){ return { lobby:{game:'', settings:{}}, game:null, hist:{} }; }
 let E = newEngine();
@@ -577,6 +614,7 @@ async function boot(){
     if(!backend){ S.boot = false; S.needConfig = true; render(); return; }
     S.uid = await backend.init();
     S.boot = false;
+    setTimeout(sweepExpired, 1500);       // 期限切れの部屋を片付ける(誰かが開いたついでに)
     const sess = loadSession();
     if(sess && sess.code){ await resumeSession(sess); }
     render();
@@ -587,18 +625,21 @@ async function boot(){
 async function resumeSession(sess){
   try{
     if(sess.host){
-      const saved = await backend.get(`rooms/${sess.code}/host/state`);
-      if(!saved){ clearSession(); return; }
-      restoreEngine(saved);
-      enterRoom(sess.code, true);
-      attachGameWatchers();
-      publish(true);
-    } else {
-      const pub = await backend.get(`rooms/${sess.code}/public`);
-      const mem = await backend.get(`rooms/${sess.code}/members`);
-      if(!pub || !mem || !mem[S.uid]){ clearSession(); return; }
-      enterRoom(sess.code, false);
+      let saved = null;
+      try{ saved = await backend.get(`rooms/${sess.code}/host/state`); }catch(e){ saved = null; }   // ホストを引き継がれていると、読めない
+      if(saved){
+        restoreEngine(saved);
+        enterRoom(sess.code, true);
+        attachGameWatchers();
+        publish(true);
+        return;
+      }
+      // 控えが読めない場合は、参加者として戻れるか確認する
     }
+    const pub = await backend.get(`rooms/${sess.code}/public`);
+    const mem = await backend.get(`rooms/${sess.code}/members`);
+    if(!pub || !mem || !mem[S.uid]){ clearSession(); return; }
+    enterRoom(sess.code, false);
   }catch(e){ clearSession(); }
 }
 function restoreEngine(saved){
@@ -635,6 +676,8 @@ async function createRoom(){
   S.busy = false;
   if(!made){ S.err = '部屋を作れませんでした。データベースのルールを貼り付けて「公開」したか確認してください。'; return render(); }
   enterRoom(made, true);
+  touchExpiry(true);
+  setTimeout(sweepExpired, 1500);
 }
 async function joinRoom(){
   const name = cleanName(($('nameInput') && $('nameInput').value) || S.name);
@@ -658,7 +701,8 @@ async function joinRoom(){
 }
 function teardown(){
   unsubs.forEach(u => { try{ u(); }catch(e){} }); unsubs = [];
-  [hostTimer, tickTimer].forEach(t => t && clearInterval(t)); hostTimer = tickTimer = null;
+  if(tickTimer) clearInterval(tickTimer); tickTimer = null;
+  stopHostMachinery();
   S.pub = null; S.members = {}; S.view = null; S.memberSeen = false; S.locks = {}; S.ui = {};
 }
 function leaveLocal(msg){
@@ -681,22 +725,19 @@ function enterRoom(code, isHost){
     if(err) return;
     S.members = v || {};
     if(S.members[S.uid]) S.memberSeen = true;
-    else if(S.memberSeen && !S.isHost){ leaveLocal('ホストにより部屋から外されました。'); return; }
+    else if(S.memberSeen && !S.isHost){ leaveLocal('部屋から外れました(ホストが外したか、しばらく接続がなかったためです)。もう一度、参加コードで入れます。'); return; }
     render();
   }));
   unsubs.push(backend.onValue(`rooms/${code}/views/${S.uid}`, (v, err) => {
     if(err) return;
     S.view = v; render();
   }));
-  if(isHost){
-    unsubs.push(backend.onValue(`rooms/${code}/actions`, (v, err) => { if(!err) hostOnActions(v || {}); }));
-    hostTimer = setInterval(hostTick, 300);
-  }
+  if(isHost) startHostMachinery();
   const mpath = `rooms/${code}/members/${S.uid}`;
   unsubs.push(backend.onConnected(c => {
     if(!c) return;
-    backend.onDisconnectUpdate(mpath, {online:false});
-    Promise.resolve(backend.update(mpath, {online:true})).catch(() => {});
+    backend.onDisconnectUpdate(mpath, {online:false, offlineAt:TS});      // 切れたらサーバーが「オフライン」と時刻を記録する
+    Promise.resolve(backend.update(mpath, {online:true, offlineAt:null})).catch(() => {});
   }));
   tickTimer = setInterval(tickAll, 200);
   requestWake();
@@ -709,8 +750,89 @@ async function leaveRoom(){
 }
 async function closeRoom(){
   if(!confirm('部屋を閉じますか?全員が部屋から抜けます。')) return;
-  try{ await backend.remove('rooms/' + S.code); }catch(e){ S.err = explain(e); return render(); }
+  try{
+    try{ await backend.remove('cleanup/' + S.code); }catch(e){}       // 先に期限の記録を消す(部屋を消すと権限が確認できなくなるため)
+    await backend.remove('rooms/' + S.code);
+  }catch(e){ S.err = explain(e); return render(); }
   leaveLocal('');
+}
+
+/* =====================================================================
+   部屋の期限切れの自動削除(サーバーなしで、開いた人の端末が片付ける)
+   ・ホストの端末が書き込むたびに、cleanup/部屋コード に「24時間後」の期限を記録する
+   ・誰かがページを開いたとき、期限が切れた部屋だけを一覧して削除する(ルールで、期限切れ以外は一覧も削除もできない)
+   ===================================================================== */
+let lastExpiryWrite = 0;
+function touchExpiry(force){
+  const now = Date.now();
+  if(!force && now - lastExpiryWrite < EXPIRY_REFRESH_MS) return;
+  lastExpiryWrite = now;
+  Promise.resolve(backend.set('cleanup/' + S.code, {expiresAt: backend.serverNow() + ROOM_TTL_MS})).catch(() => {});
+}
+async function sweepExpired(){
+  try{
+    if(!backend || !backend.listExpired) return;
+    const list = await backend.listExpired(20);
+    for(const code of Object.keys(list)){
+      if(code === S.code) continue;
+      try{ await backend.remove('rooms/' + code); await backend.remove('cleanup/' + code); }catch(e){}
+    }
+  }catch(e){}
+}
+
+/* =====================================================================
+   ホストの交代(渡す / 不在時に引き継ぐ)
+   ・ホストの端末だけが、進行状態(host/state)の保存・読み出しができる。hostUid を書き換えると、新しいホストが読めるようになる
+   ===================================================================== */
+function startHostMachinery(){
+  stopHostMachinery();
+  hostUnsubs.push(backend.onValue(`rooms/${S.code}/actions`, (v, err) => { if(!err) hostOnActions(v || {}); }));
+  hostTimer = setInterval(hostTick, 300);
+}
+function stopHostMachinery(){
+  hostUnsubs.forEach(u => { try{ u(); }catch(e){} }); hostUnsubs = [];
+  if(hostTimer) clearInterval(hostTimer); hostTimer = null;
+  detachGameWatchers();
+}
+function setNotice(msg){ S.notice = msg; setTimeout(() => { if(S.notice === msg){ S.notice = ''; render(); } }, 8000); }
+async function promoteToHost(){
+  if(S.isHost || S.promoting) return;
+  S.promoting = true;
+  try{
+    const saved = await backend.get(`rooms/${S.code}/host/state`);
+    restoreEngine(saved || newEngine());
+    S.isHost = true; saveSession(); seenActions.clear();
+    startHostMachinery(); attachGameWatchers();
+    await publish(true); touchExpiry(true);
+    setNotice('あなたがホストになりました。');
+  }catch(e){ S.err = explain(e); }
+  finally{ S.promoting = false; render(); }
+}
+function demoteToParticipant(msg){
+  stopHostMachinery();
+  S.isHost = false; E = newEngine(); seenActions.clear(); saveSession();
+  if(msg) setNotice(msg);
+  render();
+}
+async function handoverTo(uid){
+  if(!S.isHost || !S.members[uid]) return;
+  const nm = nameOf(uid);
+  if(!confirm(`ホストを${nm}さんに渡しますか?進行状況はそのまま引き継がれます。`)) return;
+  await publish(true);                                                              // 最新の状態を保存してから渡す
+  await backend.update('rooms/' + S.code, {hostUid: uid, 'public/hostUid': uid});
+  S.ui.handover = false;
+  demoteToParticipant(`ホストを${nm}さんに渡しました。`);
+}
+function hostGone(){
+  const p = S.pub; if(!p || S.isHost) return false;
+  const m = S.members && S.members[p.hostUid];
+  return !!(m && m.online === false && typeof m.offlineAt === 'number' && backend.serverNow() - m.offlineAt > HOST_GONE_MS);
+}
+async function claimHost(){
+  if(S.isHost || !hostGone()) return;
+  if(!confirm('ホストの端末が、しばらくつながっていません。あなたがホストを引き継ぎますか?')) return;
+  await backend.set(`rooms/${S.code}/hostUid`, S.uid);
+  await promoteToHost();
 }
 
 /* =====================================================================
@@ -736,7 +858,8 @@ function publish(withViews){
   const upd = {public: clean(buildPublic()), 'host/state': clean(E)};
   if(withViews) upd.views = clean(buildViews());
   const path = 'rooms/' + S.code;
-  publishChain = publishChain.then(() => backend.update(path, upd)).catch(e => { S.err = explain(e); render(); });
+  publishChain = publishChain.then(() => backend.update(path, upd)).then(() => { if(S.isHost) touchExpiry(false); })
+    .catch(e => { if(!S.isHost) return; S.err = explain(e); render(); });      // ホストを渡したあとの古い書き込みの失敗は、表示しない
   return publishChain;
 }
 let textTimer = null;
@@ -765,8 +888,22 @@ function hostOnActions(all){
   if(Object.keys(del).length) Promise.resolve(backend.update(`rooms/${S.code}/actions`, del)).catch(() => {});
   if(changed) publish(true);
 }
+let lastMemberSweep = 0;
+function hostSweepMembers(){
+  // ロビーにいる間だけ、長くつながっていない人を名簿から外す(ゲーム中は、戻ってくるかもしれないので外さない)
+  const now = Date.now();
+  if(now - lastMemberSweep < 30000) return;
+  lastMemberSweep = now;
+  if(E.game) return;
+  Object.entries(S.members || {}).forEach(([uid, m]) => {
+    if(uid === S.uid || !m || m.online !== false || typeof m.offlineAt !== 'number') return;
+    if(backend.serverNow() - m.offlineAt > MEMBER_OFFLINE_MS) Promise.resolve(backend.remove(`rooms/${S.code}/members/${uid}`)).catch(() => {});
+  });
+}
 function hostTick(){
-  const g = E.game; if(!g || !S.isHost) return;
+  if(!S.isHost) return;
+  hostSweepMembers();
+  const g = E.game; if(!g) return;
   const def = GAMES[g.key];
   if(def.tick && def.tick(g, backend.serverNow())) publish(true);
 }
@@ -820,6 +957,8 @@ function lockHint(key, label){
 }
 function lockClass(key, ms){ lockUntil(key, ms); return isLocked(key) ? ' lockedgrid' : ''; }
 function tickAll(){
+  // ホストが長く不在かどうか(変わったときだけ画面を更新)
+  if(S.code && S.pub){ const hg = hostGone(); if(hg !== S.hostGoneFlag){ S.hostGoneFlag = hg; render(); return; } }
   // ロック
   document.querySelectorAll('[data-lock]').forEach(el => {
     const k = el.getAttribute('data-lock');
@@ -882,6 +1021,8 @@ function onPublic(v){
   const pid = prev && prev.g ? prev.g.id : '', nid = v.g ? v.g.id : '';
   if(pid !== nid) S.ui = {};        // ゲームが変わったら、画面の一時的な状態(のぞき見表示など)を初期化
   if(v.gk && GAMES[v.gk] && GAMES[v.gk].onPublicChange) GAMES[v.gk].onPublicChange(prev, v);
+  if(v.hostUid && v.hostUid === S.uid && !S.isHost) promoteToHost();                                   // ホストを渡された
+  else if(S.isHost && v.hostUid && v.hostUid !== S.uid) demoteToParticipant('ホストが交代しました。');   // 別の人が引き継いだ
   render();
 }
 
@@ -924,9 +1065,24 @@ function joinLink(){ return location.origin + location.pathname + '?room=' + S.c
 function waitPanel(msg){ return panel(`<div class="callwrap"><div class="who" style="font-size:20px;">${msg}</div></div>`); }
 function roomFoot(){
   const inGame = !!(S.pub && S.pub.gk);
-  return `<div class="roomfoot">部屋コード ${esc(S.code)}
+  const others = sortedMembers().filter(m => m.uid !== S.uid).length;
+  return `${S.hostGoneFlag && !S.isHost ? `<div class="noticebar" style="margin-top:14px;">ホストの端末が、しばらくつながっていません。<button class="btn btn-primary" style="margin-top:8px;" onclick="A.claimHost()">ホストを引き継ぐ</button></div>` : ''}
+    <div class="roomfoot">部屋コード ${esc(S.code)}
     ${S.isHost && inGame ? '<button onclick="A.toLobby()">ゲームをやめてロビーへ</button>' : ''}
+    ${S.isHost && others > 0 ? '<button onclick="A.ui(\'handover\', true)">ホストを渡す</button>' : ''}
     ${S.isHost ? '<button onclick="A.closeRoom()">部屋を閉じる</button>' : '<button onclick="A.leaveRoom()">退出する</button>'}</div>`;
+}
+function noticeBar(){ return S.notice ? `<div class="noticebar">${esc(S.notice)}</div>` : ''; }
+function screenHandover(){
+  const mems = sortedMembers().filter(m => m.uid !== S.uid);
+  const rows = mems.map(m => `<div class="mrow"><span><span class="dot ${m.online ? '' : 'off'}"></span>${esc(m.name)}</span>
+    ${m.online ? `<button class="btn btn-sub" onclick="A.handover('${m.uid}')">この人に渡す</button>` : '<span class="small">オフライン</span>'}</div>`).join('');
+  return panel(`
+    <div class="eyebrow">ホストの交代</div>
+    <h1>ホストを渡す</h1>
+    <p class="lead">選んだ人に、ホストの役目を渡します。ゲームの進行状況はそのまま引き継がれ、あなたは参加者として続けられます。</p>
+    ${rows || '<p class="hint">ほかの参加者がいません。</p>'}
+    <button class="btn btn-sub" onclick="A.ui('handover', false)">やめる</button>`) + roomFoot();
 }
 function myView(){ return S.pub && S.pub.g && S.view && S.view.gid === S.pub.g.id ? S.view : null; }
 
@@ -1004,6 +1160,7 @@ function render(){
   else if(S.needConfig){ html = screenNeedConfig(); key = 'config'; }
   else if(!S.code){ html = screenHome(); key = 'home'; }
   else if(!S.pub){ html = screenBoot(); key = 'loading'; }
+  else if(S.ui.handover && S.isHost){ html = screenHandover(); key = 'handover'; }
   else if(!S.pub.gk){ html = screenLobby(); key = 'lobby'; }
   else {
     const def = GAMES[S.pub.gk];
@@ -1013,7 +1170,7 @@ function render(){
   // 入力中の欄を再描画で壊さない: 設定の文字入力欄にフォーカスがあるときはロビーを再描画しない
   const ae = document.activeElement;
   if(key === 'lobby' && lastRenderKey === 'lobby' && ae && ae.tagName === 'INPUT' && ae.hasAttribute('data-keep')) return;
-  app.innerHTML = html;
+  app.innerHTML = noticeBar() + html;
   if(key !== lastRenderKey){ window.scrollTo(0, 0); lastRenderKey = key; }
   tickAll();
 }
@@ -1055,12 +1212,14 @@ Object.assign(window.A, {
   act(type, v, extra){ prepareAudio(); guard(() => sendAction(type, v, extra)); },
   actL(lockKey, type, v){ if(isLocked(lockKey)) return; prepareAudio(); guard(() => sendAction(type, v)); },
   ui(k, v){ S.ui[k] = v; renderKeepScroll(); },
+  handover(uid){ guard(() => handoverTo(uid)); },
+  claimHost(){ guard(claimHost); },
   uiToggle(k){ S.ui[k] = !S.ui[k]; renderKeepScroll(); }
 });
 /* ゲーム側から A に操作を足す */
 function extendA(obj){ window.A = window.A || {}; Object.assign(window.A, obj); }
 
-if(MOCK) window.__t = {S, E: () => E, backend: () => backend, beeps: () => window.__beeps || 0, GAMES, data: {PD_NORMAL, PD_ADULT, INSIDER_GENRES, WW_GENRES, ITO_TOPICS, DEFAULT_TALK_THEMES, ROLES}};
+if(MOCK) window.__t = {S, E: () => E, backend: () => backend, beeps: () => window.__beeps || 0, GAMES, sweepNow: () => { lastMemberSweep = 0; hostSweepMembers(); }, data: {PD_NORMAL, PD_ADULT, INSIDER_GENRES, WW_GENRES, ITO_TOPICS, DEFAULT_TALK_THEMES, ROLES}};
 
 
 /* ==================== インサイダーゲーム ==================== */
